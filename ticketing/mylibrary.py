@@ -1,4 +1,9 @@
-﻿# Prices and booking costs for Tales of Lanfang.
+﻿"""
+Wang Zixing (1011872)
+Tan Zi Ning (1011991)
+Ng Jun Hao (1011764)
+"""
+# Prices and booking costs for Tales of Lanfang.
 from decimal import Decimal, ROUND_HALF_UP
 
 # Both tabs use the prices below.

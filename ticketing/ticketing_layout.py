@@ -1,3 +1,8 @@
+"""
+Wang Zixing (1011872)
+Tan Zi Ning (1011991)
+Ng Jun Hao (1011764)
+"""
 # Show the ticket information and booking tabs in Streamlit.
 import streamlit as st
 

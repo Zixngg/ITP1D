@@ -1,3 +1,8 @@
+"""
+Wang Zixing (1011872)
+Tan Zi Ning (1011991)
+Ng Jun Hao (1011764)
+"""
 import calendar
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path

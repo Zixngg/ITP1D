@@ -1,3 +1,8 @@
+"""
+Wang Zixing (1011872)
+Tan Zi Ning (1011991)
+Ng Jun Hao (1011764)
+"""
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from ticketing_layout import show_ticket_page
