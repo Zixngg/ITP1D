@@ -8,4 +8,5 @@ library_spec = spec_from_file_location("ticketing_mylibrary", library_path)
 mylibrary = module_from_spec(library_spec)
 library_spec.loader.exec_module(mylibrary)
 
+# Build the page using the prices and calculations from mylibrary.py.
 render_ticketing_page(mylibrary)

@@ -21,7 +21,7 @@ VISIT_DAYS = {
 
 
 def _quantity(value):
-    # Function to check for input to ensure it is a non-negative whole number, rejecting negative quantities, fractions, and Boolean values.
+    # Ticket and rental quantities must be whole numbers of zero or more.
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise ValueError("Quantities must be non-negative whole numbers.")
     return value
@@ -33,17 +33,18 @@ def _money(value):
 
 
 def admission_price(category, ticket_type="Peak", express=False):
-    # Return the displayed per-person rate before family savings.
-    price = Decimal(str(PRICES[category]))  # Start from the peak admission price.
-    multiplier = PRICES["express_multiplier"] if express else 1
+    price = Decimal(str(PRICES[category]))
+    if express:
+        price *= PRICES["express_multiplier"]
     discount = Decimal(str(PRICES["period_discount"][ticket_type])) / 100
-    return _money(price * multiplier * (1 - discount))
+    return _money(price * (1 - discount))
 
 
 def calculate_total(adults, children):
     """Keep the original helper returning basic adult and child subtotals."""
-    return (_quantity(adults) * PRICES["adult"],
-            _quantity(children) * PRICES["child"])
+    adult_total = _quantity(adults) * PRICES["adult"]
+    child_total = _quantity(children) * PRICES["child"]
+    return adult_total, child_total
 
 
 def audio_guides(items):
@@ -55,8 +56,9 @@ def family_group(adults, children):
     """Return family-rate adults and leftover adults who pay the standard price."""
     adults = _quantity(adults)
     children = _quantity(children)
-    family_adults = min(adults, MAX_ADULTS_PER_CHILD * children) if children else 0
-    if children < 1 or family_adults + children < 3:
+    # Each child can bring up to four adults under the family rate.
+    family_adults = min(adults, MAX_ADULTS_PER_CHILD * children)
+    if children == 0 or family_adults + children < 3:
         return 0, adults
     return family_adults, adults - family_adults
 
@@ -64,18 +66,23 @@ def family_group(adults, children):
 def family_eligible(adults, children):
     """A family unit needs at least three visitors and at least one child."""
     family_adults, _extra_adults = family_group(adults, children)
-    return family_adults + _quantity(children) >= 3 and children >= 1
+    return children >= 1 and family_adults + children >= 3
 
 
 def tour_guides_needed(people):
     """Round up so any remaining visitors receive another tour guide."""
-    return (_quantity(people) + MAX_PEOPLE_PER_GUIDE - 1) // MAX_PEOPLE_PER_GUIDE
+    people = _quantity(people)
+    # Count the full groups, then add a guide for any visitors left over.
+    full_groups = people // MAX_PEOPLE_PER_GUIDE
+    if people % MAX_PEOPLE_PER_GUIDE:
+        return full_groups + 1
+    return full_groups
 
 
 def calculate_booking(adults, children, rental=0, ticket_type="Peak",
                       express=False, family=False, tour="None",
                       express_adults=0, express_children=0):
-    #Function to Calculate the total cost of a booking, including admission, discounts, rentals, and tour guides.
+    """Calculate admission, discounts, rentals and guided tour costs."""
     adult_total, child_total = calculate_total(adults, children)
     guides_cost = audio_guides(rental)
     if adults + children == 0:
@@ -84,10 +91,10 @@ def calculate_booking(adults, children, rental=0, ticket_type="Peak",
         raise ValueError("Please select a valid visit period.")
     if tour not in PRICES["tour"]:
         raise ValueError("Please select a valid tour duration.")
-    family_adults, _extra_adults = family_group(adults, children)
     if family and not family_eligible(adults, children):
         raise ValueError("Family tickets require at least 3 people, including at least 1 child.")
-    
+
+    # Upgrading the whole booking sets both express counts to the ticket counts.
     if express:
         express_adults, express_children = adults, children
     _quantity(express_adults)
@@ -95,32 +102,36 @@ def calculate_booking(adults, children, rental=0, ticket_type="Peak",
     if express_adults > adults or express_children > children:
         raise ValueError("Express quantities cannot exceed the corresponding ticket quantities.")
     basic_total = _money(adult_total + child_total)
-    
+
     # Standard admission is already included, so add only the express upgrade.
+    upgrade_multiplier = PRICES["express_multiplier"] - 1
+    period_rate = Decimal(str(PRICES["period_discount"][ticket_type]))
     express_base = express_adults * PRICES["adult"] + express_children * PRICES["child"]
-    express_cost = _money(express_base * (PRICES["express_multiplier"] - 1))
+    express_cost = _money(express_base * upgrade_multiplier)
     admission = basic_total + express_cost
-    period_discount = _money(admission * Decimal(str(PRICES["period_discount"][ticket_type])) / 100)
+    period_discount = _money(admission * period_rate / 100)
     admission -= period_discount  # Apply the visit-period discount first.
 
-    #Check if family discount is applicable and calculate the discount amount
+    # Calculate savings only on the tickets covered by the family rate.
     family_discount = _money(0)
     if family:
+        # family_group returns two counts. This calculation only uses the first.
+        family_adults, _extra_adults = family_group(adults, children)
         family_express_adults = min(express_adults, family_adults)
         family_basic = family_adults * PRICES["adult"] + children * PRICES["child"]
-        family_express_base = (family_express_adults * PRICES["adult"]
-                               + express_children * PRICES["child"])
-        family_admission = _money(family_basic) + _money(
-            family_express_base * (PRICES["express_multiplier"] - 1)
-        )
-        family_period = _money(
-            family_admission * Decimal(str(PRICES["period_discount"][ticket_type])) / 100
-        )
+        family_express_base = (family_express_adults * PRICES["adult"] + express_children * PRICES["child"])
+        family_upgrade = _money(family_express_base * upgrade_multiplier)
+        family_admission = _money(family_basic) + family_upgrade
+        family_period = _money(family_admission * period_rate / 100)
         family_admission -= family_period
         family_discount = _money(family_admission * Decimal(str(PRICES["family_discount"])) / 100)
     admission -= family_discount  # Family savings apply only to covered visitors.
-    guide_count = tour_guides_needed(adults + children) if tour != "None" else 0
+    guide_count = 0
+    if tour != "None":
+        guide_count = tour_guides_needed(adults + children)
     tour_cost = _money(PRICES["tour"][tour] * guide_count)  # Charge for every needed guide.
+    rental_cost = _money(guides_cost)
+    # The booking summary reads these amounts by name. Savings appear as negatives.
     return {
         "Adult tickets": _money(adult_total),
         "Child tickets": _money(child_total),
@@ -129,7 +140,7 @@ def calculate_booking(adults, children, rental=0, ticket_type="Peak",
         "Off-peak discount": -period_discount,
         "Family discount": -family_discount,
         "Admission total": admission,
-        "Audio guides": _money(guides_cost),
+        "Audio guides": rental_cost,
         "Group tour": tour_cost,
-        "Total to pay": admission + _money(guides_cost) + tour_cost,
+        "Total to pay": admission + rental_cost + tour_cost,
     }
