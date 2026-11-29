@@ -1,10 +1,10 @@
-"""Streamlit layout for the ticket information and booking tabs."""
+# Show the ticket information and booking tabs in Streamlit.
 import streamlit as st
 
-from visit_calendar import default_visit_date, singapore_today, visit_calendar, visit_period
+from visit_calendar import get_default_date, get_singapore_date, show_visit_calendar, get_visit_period
 
 
-BOOKING_DEFAULTS = {
+DEFAULT_BOOKING_VALUES = {
     "adults": 0,
     "children": 0,
     "family": False,
@@ -13,24 +13,24 @@ BOOKING_DEFAULTS = {
     "rental": 0,
     "tour": "None",
 }
-BOOKING_KEYS = list(BOOKING_DEFAULTS) + ["visit_date", "visit_calendar_year", "visit_calendar_month"]
+BOOKING_FIELDS = list(DEFAULT_BOOKING_VALUES) + ["visit_date", "visit_calendar_year", "visit_calendar_month"]
 
 
-def render_ticketing_page(mylibrary):
+def show_ticket_page(mylibrary):
     st.set_page_config(page_title="Tales of Lanfang Tickets", layout="wide")
     st.title("Tales of Lanfang Tickets")
     info_tab, booking_tab = st.tabs(["Prices and visit information", "Book tickets"])
     with info_tab:
-        render_visit_information(mylibrary)
+        show_ticket_info(mylibrary)
     with booking_tab:
-        # Session state keeps the saved booking when Streamlit reruns the page.
+        # If checkout has started, show it in the booking tab.
         if "checkout_booking" in st.session_state:
-            render_checkout()
+            show_checkout()
         else:
-            render_booking(mylibrary)
+            show_booking_form(mylibrary)
 
 
-def render_visit_information(mylibrary):
+def show_ticket_info(mylibrary):
     st.subheader("Peak and off-peak pricings")
     off_peak_card, peak_card = st.columns(2)
 
@@ -38,11 +38,11 @@ def render_visit_information(mylibrary):
         with card:
             with st.container(border=True):
                 st.subheader(period)
-                st.write(mylibrary.VISIT_DAYS[period])
+                st.write(mylibrary.VISIT_PERIOD_LABELS[period])
                 st.caption("Prices per person")
                 adult_column, child_column = st.columns(2)
-                adult_column.metric("Adult", f"${mylibrary.admission_price('adult', period):.2f}")
-                child_column.metric("Child", f"${mylibrary.admission_price('child', period):.2f}")
+                adult_column.metric("Adult", f"${mylibrary.get_ticket_price('adult', period):.2f}")
+                child_column.metric("Child", f"${mylibrary.get_ticket_price('child', period):.2f}")
     st.caption("Adults are aged 13 and above. Children are aged 12 and below. Public Holidays always use peak prices.")
 
     st.subheader("Ticket Pricing")
@@ -52,8 +52,8 @@ def render_visit_information(mylibrary):
             admission_label = "Standard"
             if express:
                 admission_label = "Express"
-            off_peak_price = mylibrary.admission_price(category, "Off-Peak", express)
-            peak_price = mylibrary.admission_price(category, "Peak", express)
+            off_peak_price = mylibrary.get_ticket_price(category, "Off-Peak", express)
+            peak_price = mylibrary.get_ticket_price(category, "Peak", express)
             price_rows.append({
                 "Visitor": label,
                 "Admission": admission_label,
@@ -67,9 +67,9 @@ def render_visit_information(mylibrary):
     with tour_column:
         with st.container(border=True):
             st.subheader("Guides for your visit")
-            st.write(f"**Audio guide rental** · ${mylibrary.PRICES['audio_guide']:.2f} each")
+            st.write(f"**Audio guide rental** · ${mylibrary.TICKET_PRICES['audio_guide']:.2f} each")
             tour_rows = []
-            for duration, price in mylibrary.PRICES["tour"].items():
+            for duration, price in mylibrary.TICKET_PRICES["tour"].items():
                 if duration != "None":
                     tour_rows.append({"Guided tour": duration, "Per tour guide": f"${price:.2f}"})
             st.table(tour_rows)
@@ -79,7 +79,7 @@ def render_visit_information(mylibrary):
     with savings_column:
         with st.container(border=True):
             st.subheader("Family savings")
-            st.write(f"**Save {mylibrary.PRICES['family_discount']}% with family tickets**")
+            st.write(f"**Save {mylibrary.TICKET_PRICES['family_discount']}% with family tickets**")
             st.markdown(
                 "- **Group size** · At least 3 people, including at least 1 child.\n"
                 f"- **Family rate** · Up to {mylibrary.MAX_ADULTS_PER_CHILD} adults per child. "
@@ -92,11 +92,11 @@ def render_visit_information(mylibrary):
             )
 
 
-def reset_booking():
-    visit_date = default_visit_date()
-    # Write widget values so Streamlit sends the reset values to the browser.
+def clear_booking():
+    visit_date = get_default_date()
+    # Put the form back to its starting values.
     st.session_state.update(
-        BOOKING_DEFAULTS,
+        DEFAULT_BOOKING_VALUES,
         visit_date=visit_date,
         visit_calendar_year=visit_date.year,
         visit_calendar_month=visit_date.month,
@@ -104,15 +104,15 @@ def reset_booking():
     st.session_state.pop("checkout_booking", None)
 
 
-def start_checkout(breakdown, ticket_type, guide_count):
-    if st.session_state.visit_date < singapore_today():
+def save_booking_for_checkout(breakdown, ticket_type, guide_count):
+    if st.session_state.visit_date < get_singapore_date():
         return
-    # Save the current choices so we can show them at checkout and restore them later.
-    selections = {}
-    for key in BOOKING_KEYS:
-        selections[key] = st.session_state[key]
+    # Save the choices so the user can go back and edit them.
+    booking_choices = {}
+    for key in BOOKING_FIELDS:
+        booking_choices[key] = st.session_state[key]
     st.session_state.checkout_booking = {
-        "selections": selections,
+        "selections": booking_choices,
         "breakdown": breakdown,
         "ticket_type": ticket_type,
         "guide_count": guide_count,
@@ -120,25 +120,25 @@ def start_checkout(breakdown, ticket_type, guide_count):
     }
 
 
-def edit_booking():
+def return_to_booking():
     booking = st.session_state.pop("checkout_booking")
     st.session_state.update(booking["selections"])
 
 
-def confirm_booking():
+def confirm_payment():
     booking = st.session_state.checkout_booking
     visit_date = booking["selections"]["visit_date"]
-    # Check the date again in case it passed while the checkout page was open.
-    if visit_date >= singapore_today():
+    # The visit date might have passed while checkout was open.
+    if visit_date >= get_singapore_date():
         booking["confirmed"] = True
 
 
-def render_checkout():
+def show_checkout():
     booking = st.session_state.checkout_booking
-    selections = booking["selections"]
+    booking_choices = booking["selections"]
     breakdown = booking["breakdown"]
     confirmed = booking.get("confirmed", False)
-    date_has_passed = selections["visit_date"] < singapore_today()
+    date_has_passed = booking_choices["visit_date"] < get_singapore_date()
 
     if confirmed:
         st.subheader("Booking confirmation")
@@ -150,19 +150,19 @@ def render_checkout():
 
     with st.container(border=True):
         st.write(f"**{booking['ticket_type']} admission**")
-        st.write(selections["visit_date"].strftime("%A, %d %B %Y"))
-        express_adults = selections["express_adults"]
-        express_children = selections["express_children"]
+        st.write(booking_choices["visit_date"].strftime("%A, %d %B %Y"))
+        express_adults = booking_choices["express_adults"]
+        express_children = booking_choices["express_children"]
         line_items = [
-            ("Adult tickets", str(selections["adults"]), "Adult tickets"),
-            ("Child tickets", str(selections["children"]), "Child tickets"),
+            ("Adult tickets", str(booking_choices["adults"]), "Adult tickets"),
+            ("Child tickets", str(booking_choices["children"]), "Child tickets"),
             ("Express upgrades", f"{express_adults} adult, {express_children} child", "Express upgrade"),
             ("Off-peak discount", "", "Off-peak discount"),
             ("Family discount", "", "Family discount"),
-            ("Audio guides", str(selections["rental"]), "Audio guides"),
-            (f"{selections['tour']} guided tour", f"{booking['guide_count']} guide(s)", "Group tour"),
+            ("Audio guides", str(booking_choices["rental"]), "Audio guides"),
+            (f"{booking_choices['tour']} guided tour", f"{booking['guide_count']} guide(s)", "Group tour"),
         ]
-        # Only show rows that have a charge or a discount.
+        # Skip rows with a price of zero.
         rows = []
         for label, quantity, price_key in line_items:
             amount = breakdown[price_key]
@@ -179,39 +179,39 @@ def render_checkout():
         st.metric(total_label, f"S${breakdown['Total to pay']:.2f}")
 
     if confirmed:
-        st.button("Book more tickets", on_click=reset_booking)
+        st.button("Book more tickets", on_click=clear_booking)
     else:
         back_column, pay_column = st.columns(2)
-        back_column.button("Back to booking", on_click=edit_booking)
+        back_column.button("Back to booking", on_click=return_to_booking)
         pay_column.button(
-            "Make payment", type="primary", on_click=confirm_booking,
+            "Make payment", type="primary", on_click=confirm_payment,
             disabled=date_has_passed,
         )
         if date_has_passed:
             st.warning("This visit date has passed. Go back and choose today or a future date.")
 
 
-def render_booking(mylibrary):
+def show_booking_form(mylibrary):
     choices_column, summary_column = st.columns([3, 2], gap="large")
     with choices_column:
         with st.container(border=True):
             with st.container(horizontal=True, horizontal_alignment="distribute"):
                 st.subheader("Your visit")
-                st.button("Reset", on_click=reset_booking)
-            visit_date = visit_calendar()
-            date_has_passed = visit_date < singapore_today()
+                st.button("Reset", on_click=clear_booking)
+            visit_date = show_visit_calendar()
+            date_has_passed = visit_date < get_singapore_date()
             if date_has_passed:
                 st.warning("Choose today or a future date to continue.")
-            ticket_type = visit_period(visit_date)
+            ticket_type = get_visit_period(visit_date)
             st.write(f"**{ticket_type} admission**")
-            st.caption(mylibrary.VISIT_DAYS[ticket_type])
+            st.caption(mylibrary.VISIT_PERIOD_LABELS[ticket_type])
             adult_column, child_column = st.columns(2)
             adults = adult_column.number_input("Adults · ages 13+", min_value=0, step=1, key="adults")
             children = child_column.number_input("Children · ages 0–12", min_value=0, step=1, key="children")
             family = st.checkbox("Apply family savings", key="family")
-            family_adults, extra_adults = mylibrary.family_group(adults, children)
+            family_adults, extra_adults = mylibrary.count_family_adults(adults, children)
 
-            if mylibrary.family_eligible(adults, children):
+            if mylibrary.can_get_family_discount(adults, children):
                 st.caption(f"Eligible for family savings on {family_adults} adult(s) and {children} child(ren). {extra_adults} additional adult(s) pay standard admission.")
             elif family:
                 st.warning("Family tickets need at least 3 people, including at least 1 child.")
@@ -230,14 +230,14 @@ def render_booking(mylibrary):
 
         with st.container(border=True):
             st.subheader("Guides and extras")
-            rental = st.number_input("Audio guides", min_value=0, step=1, key="rental", help=f"${mylibrary.PRICES['audio_guide']:.2f} per audio guide.")
-            tour = st.selectbox("Guided tour", options=list(mylibrary.PRICES["tour"]), key="tour")
+            rental = st.number_input("Audio guides", min_value=0, step=1, key="rental", help=f"${mylibrary.TICKET_PRICES['audio_guide']:.2f} per audio guide.")
+            tour = st.selectbox("Guided tour", options=list(mylibrary.TICKET_PRICES["tour"]), key="tour")
             people = adults + children
             guide_count = 0
 
             if tour != "None":
-                guide_count = mylibrary.tour_guides_needed(people)
-                st.caption(f"{guide_count} tour guide(s) for {people} visitors · ${mylibrary.PRICES['tour'][tour]:.2f} per guide · maximum {mylibrary.MAX_PEOPLE_PER_GUIDE} visitors per guide.")
+                guide_count = mylibrary.count_tour_guides(people)
+                st.caption(f"{guide_count} tour guide(s) for {people} visitors · ${mylibrary.TICKET_PRICES['tour'][tour]:.2f} per guide · maximum {mylibrary.MAX_PEOPLE_PER_GUIDE} visitors per guide.")
 
     with summary_column:
         with st.container(border=True):
@@ -256,14 +256,14 @@ def render_booking(mylibrary):
                 st.write(f"{tour} tour · {guide_count} guide(s)")
             st.divider()
 
-            # Wait for at least one ticket before calculating the live total.
+            # Show $0.00 until the user adds a ticket.
             if people == 0:
                 st.metric("Total to pay", "$0.00")
                 st.info("Add your tickets to see a price breakdown.")
 
             else:
                 try:
-                    result = mylibrary.calculate_booking(
+                    result = mylibrary.get_booking_costs(
                         adults=adults, children=children, rental=rental, ticket_type=ticket_type,
                         family=family, tour=tour,
                         express_adults=express_adults, express_children=express_children,
@@ -288,7 +288,7 @@ def render_booking(mylibrary):
                             breakdown_rows.append({"Item": item, "Amount": f"${amount:.2f}"})
                         st.table(breakdown_rows)
                     st.button(
-                        "Continue to checkout", type="primary", on_click=start_checkout,
+                        "Continue to checkout", type="primary", on_click=save_booking_for_checkout,
                         args=(result, ticket_type, guide_count),
                         disabled=date_has_passed,
                     )

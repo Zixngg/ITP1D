@@ -6,8 +6,8 @@ import streamlit as st
 
 DATE_FORMAT = "%A, %d %B %Y"
 
-# Include substitute Mondays when a public holiday falls on Sunday.
-PUBLIC_HOLIDAYS = {
+# This list includes replacement holidays.
+HOLIDAYS_BY_YEAR = {
     2026: {
         "2026-01-01", "2026-02-17", "2026-02-18", "2026-03-21",
         "2026-04-03", "2026-05-01", "2026-05-27", "2026-05-31",
@@ -22,45 +22,45 @@ PUBLIC_HOLIDAYS = {
 }
 
 
-def visit_period(visit_date):
-    if visit_date.year not in PUBLIC_HOLIDAYS:
+def get_visit_period(visit_date):
+    if visit_date.year not in HOLIDAYS_BY_YEAR:
         raise ValueError("Public holiday dates have not been configured for this year.")
-    is_holiday = visit_date.isoformat() in PUBLIC_HOLIDAYS[visit_date.year]
-    # Python counts Monday as 0, so Friday through Sunday are 4 through 6.
+    is_holiday = visit_date.isoformat() in HOLIDAYS_BY_YEAR[visit_date.year]
+    # Monday is 0, so Friday starts at 4.
     if visit_date.weekday() >= 4 or is_holiday:
         return "Peak"
     return "Off-Peak"
 
 
-def _select_day(selected_date):
-    if selected_date >= singapore_today():
+def save_visit_date(selected_date):
+    if selected_date >= get_singapore_date():
         st.session_state.visit_date = selected_date
 
 
-def singapore_today():
+def get_singapore_date():
     singapore_timezone = timezone(timedelta(hours=8))
     return datetime.now(singapore_timezone).date()
 
 
-def default_visit_date():
-    today = singapore_today()
-    # Limit available years to those with verified holiday data.
-    if today.year in PUBLIC_HOLIDAYS:
+def get_default_date():
+    today = get_singapore_date()
+    # Only use years in the holiday list.
+    if today.year in HOLIDAYS_BY_YEAR:
         return today
-    first_year = min(PUBLIC_HOLIDAYS)
+    first_year = min(HOLIDAYS_BY_YEAR)
     return date(first_year, 1, 1)
 
 
-def month_name(month):
+def get_month_name(month):
     return calendar.month_name[month]
 
 
-def visit_calendar():
-    today = singapore_today()
+def show_visit_calendar():
+    today = get_singapore_date()
     if "visit_date" not in st.session_state:
-        st.session_state.visit_date = default_visit_date()
+        st.session_state.visit_date = get_default_date()
     selected = st.session_state.visit_date
-    # Keep the month being viewed separate from the date picked for the booking.
+    # Browsing another month keeps the chosen date.
     st.session_state.setdefault("visit_calendar_year", selected.year)
     st.session_state.setdefault("visit_calendar_month", selected.month)
 
@@ -72,15 +72,19 @@ def visit_calendar():
     with st.popover(selected.strftime(DATE_FORMAT), use_container_width=True):
         st.markdown("**Choose your visit date**")
         year_column, month_column = st.columns([1, 2])
-        year = year_column.selectbox("Year", sorted(PUBLIC_HOLIDAYS),
+        year = year_column.selectbox("Year", sorted(HOLIDAYS_BY_YEAR),
                                      key="visit_calendar_year")
         month = month_column.selectbox("Month", list(range(1, 13)),
-                                      format_func=month_name, key="visit_calendar_month")
-        st.markdown('''<div class="visit-legend">
-        <span><i class="visit-dot off-peak"></i>Off-peak</span>
-        <span><i class="visit-dot peak"></i>Peak</span>
-        <span><i class="visit-dot selected"></i>Selected</span>
-        </div>''', unsafe_allow_html=True)
+                                      format_func=get_month_name, key="visit_calendar_month")
+        # Show what each calendar colour means.
+        st.markdown(
+            '<div class="visit-legend">\n'
+            '        <span><i class="visit-dot off-peak"></i>Off-peak</span>\n'
+            '        <span><i class="visit-dot peak"></i>Peak</span>\n'
+            '        <span><i class="visit-dot selected"></i>Selected</span>\n'
+            '        </div>',
+            unsafe_allow_html=True,
+        )
 
         columns = st.columns(7)
         for i in range(7):
@@ -91,27 +95,27 @@ def visit_calendar():
             for i in range(7):
                 column = columns[i]
                 day_number = week[i]
-                # A zero means this calendar cell is outside the current month.
+                # A zero is a blank spot in the calendar.
                 if day_number == 0:
                     column.write("")
                     continue
                 day = date(year, month, day_number)
                 date_text = day.isoformat()
-                period = visit_period(day)
+                period = get_visit_period(day)
                 colour_key = "offpeak"
                 if period == "Peak":
                     colour_key = "peak"
-                # The CSS uses the button key to set the colour and selected outline.
+                # The button key tells the CSS which colour and outline to use.
                 button_key = f"visit_day_{colour_key}_{date_text}"
                 if day == selected:
                     button_key += "_selected"
                 label = f"{day.strftime(DATE_FORMAT)} · {period}"
-                if date_text in PUBLIC_HOLIDAYS[year]:
+                if date_text in HOLIDAYS_BY_YEAR[year]:
                     label += " · Public Holiday"
                 column.button(
                     str(day_number), key=button_key, help=label,
                     disabled=day < today,
-                    on_click=_select_day, args=(day,),
+                    on_click=save_visit_date, args=(day,),
                 )
         st.caption("You can book for today or a future date.")
         st.caption("Off-peak · Monday–Thursday. Peak · Friday–Sunday and Singapore Public Holidays.")
