@@ -230,7 +230,7 @@ def show_booking_form(mylibrary):
 
         with st.container(border=True):
             st.subheader("Guides and extras")
-            rental = st.number_input("Audio guides", min_value=0, step=1, key="rental", help=f"${mylibrary.TICKET_PRICES['audio_guide']:.2f} per audio guide.")
+            rental = st.number_input("Audio guides", min_value=0, step=1, key="rental")
             tour = st.selectbox("Guided tour", options=list(mylibrary.TICKET_PRICES["tour"]), key="tour")
             people = adults + children
             guide_count = 0
